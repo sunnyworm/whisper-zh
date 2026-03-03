@@ -11,6 +11,47 @@ OLLAMA_MODEL = "gemma3:4b"
 CHUNK_SIZE = 800  # 每次送給 LLM 的字元數
 converter = opencc.OpenCC("s2twp")  # 簡體 → 台灣繁體
 
+# Whisper 已知幻覺字串（在音樂/靜默片段時出現）
+HALLUCINATION_PATTERNS = [
+    "YoYo Television",
+    "yoyo television",
+    "優優獨播",
+    "字幕由",
+    "MBC",
+    "SBS",
+    "KBS",
+]
+
+
+def remove_hallucinations(text: str) -> str:
+    """移除 Whisper 在音樂/靜默段落產生的幻覺文字"""
+    import re
+    lines = text.split('\n')
+    cleaned = []
+    for line in lines:
+        # 已知幻覺字串
+        if any(h in line for h in HALLUCINATION_PATTERNS):
+            cleaned.append('')
+            continue
+        # 偵測行內重複片段（>=4次）
+        words = re.split(r'[，。、？！\s]+', line)
+        words = [w for w in words if w]
+        is_repetitive = False
+        for seg_len in range(2, min(8, len(words) // 4 + 1)):
+            for start in range(len(words) - seg_len * 3):
+                seg = tuple(words[start:start + seg_len])
+                count = sum(
+                    1 for i in range(start, len(words) - seg_len + 1, seg_len)
+                    if tuple(words[i:i + seg_len]) == seg
+                )
+                if count >= 4:
+                    is_repetitive = True
+                    break
+            if is_repetitive:
+                break
+        cleaned.append('' if is_repetitive else line)
+    return '\n'.join(cleaned)
+
 
 def add_punctuation(raw_text: str) -> str:
     print("斷句中...")
@@ -59,8 +100,14 @@ def transcribe(file_path: str):
     raw_path.write_text(raw_text, encoding="utf-8")
     print(f"原始轉錄已儲存至：{raw_path}")
 
+    # 清理幻覺（音樂/靜默段落的重複雜訊）
+    cleaned = remove_hallucinations(raw_text)
+    removed_chars = len(raw_text) - len(cleaned)
+    if removed_chars > 0:
+        print(f"清理幻覺：移除 {removed_chars} 字元")
+
     # 斷句
-    punctuated = add_punctuation(raw_text)
+    punctuated = add_punctuation(cleaned)
 
     # 簡繁轉換
     print("簡繁轉換中...")
