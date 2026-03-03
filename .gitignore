@@ -1,0 +1,11 @@
+# 音檔與轉錄結果
+*.mp3
+*.m4a
+*.wav
+*.txt
+
+# 系統與工具
+.DS_Store
+.claude/
+__pycache__/
+*.pyc
